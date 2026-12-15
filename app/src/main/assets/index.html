@@ -251,8 +251,24 @@ async function syncPrices(){
    const i=state.prices.findIndex(p=>p.id===value.id);
    if(i<0){state.prices.push(value);added++}else state.prices[i]=value;
   }
-  note('Price sync: '+uploaded+' uploaded, '+added+' received'+(conflicts?', '+conflicts+' need review':''));
+  note('Price sync: '+uploaded+' uploaded, '+added+' received'+(conflicts?', '+conflicts+' need review':''));if(conflicts)showPriceConflicts(remoteByKey);
  }catch(e){note(e.message||'Price sync failed');console.error(e)}
+}
+
+
+function showPriceConflicts(remoteByKey){
+ const conflicts=state.prices.filter(p=>p.pendingSync&&remoteByKey.has(p.id));
+ if(!conflicts.length)return;
+ const message=conflicts.map(p=>{const remote=remoteByKey.get(p.id);return p.description+': device '+money(p.rate)+' / shared '+money(remote.rate)}).join('\n');
+ // Preserve local changes unless the operator explicitly chooses the shared version.
+ if(confirm('Price conflicts found:\n'+message+'\n\nPress OK to use shared prices on this device, or Cancel to keep local edits pending.')){
+  Promise.all(conflicts.map(async p=>{
+   const remote=remoteByKey.get(p.id);
+   const entry={id:p.id,description:remote.description,rate:Number(remote.rate),updated:remote.updated_at,pendingSync:false};
+   await put('prices',entry);
+   const index=state.prices.findIndex(x=>x.id===p.id);state.prices[index]=entry;
+  })).then(()=>note('Shared prices accepted. Existing invoices were not changed.')).catch(e=>note('Could not resolve conflicts: '+e.message));
+ }
 }
 
 function priceKey(description){return String(description||'').trim().replace(/\s+/g,' ').toLowerCase()}
