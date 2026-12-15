@@ -235,13 +235,16 @@ async function priceSignIn(){
 async function syncPrices(){
  if(!priceSession)return note('Sign in before syncing');
  try{
-  const remote=await priceRequest('/rest/v1/onnsite_shared_prices?select=price_key,description,rate,updated_at');
+  const remote=await priceRequest('/rest/v1/onnsite_shared_prices?select=price_key,description,rate,updated_at&limit=1000');
   const remoteByKey=new Map(remote.map(p=>[p.price_key,p]));
   let added=0,conflicts=0,uploaded=0;
   for(const local of [...state.prices]){
    const server=remoteByKey.get(local.id);
    if(local.pendingSync){
-    if(server){conflicts++;continue} // Never silently overwrite another device's rate.
+    if(server){if(Number(server.rate)===Number(local.rate)){
+      local.pendingSync=false;local.updated=server.updated_at;await put('prices',local);continue;
+     }
+     conflicts++;continue} // Never silently overwrite another device's rate.
     try{
      await priceRequest('/rest/v1/onnsite_shared_prices',{method:'POST',headers:{'Prefer':'return=minimal'},body:JSON.stringify({price_key:local.id,description:local.description,rate:local.rate,updated_by:priceSession.user.id})});
      local.pendingSync=false;await put('prices',local);uploaded++;
@@ -280,7 +283,7 @@ function priceKey(description){return String(description||'').trim().replace(/\s
 function rememberedPrice(description){return state.prices.find(p=>p.id===priceKey(description))}
 async function rememberPrice(description,rate){
  const key=priceKey(description),value=Number(rate);
- if(!key||!Number.isFinite(value)||value<0)return;
+ if(!key||key.length>200||String(description).trim().length>300||!Number.isFinite(value)||value<0||value>9999999999.99)return;
  const entry={id:key,description:String(description).trim(),rate:value,updated:new Date().toISOString(),pendingSync:true};
  await put('prices',entry);
  const i=state.prices.findIndex(p=>p.id===key);
